@@ -1,0 +1,27 @@
+---
+# =============================================================
+# site.yml — Master Playbook
+# Runs all playbooks in sequence to deploy the full cluster
+# Usage: ansible-playbook playbooks/site.yml
+# =============================================================
+
+- name: "🔍 Step 0 — Test Connectivity"
+  ansible.builtin.import_playbook: 00_ping_test.yml
+
+- name: "⚙️  Step 1 — Common OS Setup"
+  ansible.builtin.import_playbook: 01_common_setup.yml
+
+- name: "🐳 Step 2 — Install Containerd"
+  ansible.builtin.import_playbook: 02_install_containerd.yml
+
+- name: "☸️  Step 3 — Install Kubernetes"
+  ansible.builtin.import_playbook: 03_install_kubernetes.yml
+
+- name: "👑 Step 4 — Initialize Master Node"
+  ansible.builtin.import_playbook: 04_init_master.yml
+
+- name: "🔗 Step 5 — Join Worker Nodes"
+  ansible.builtin.import_playbook: 05_join_workers.yml
+
+- name: "✅ Step 6 — Verify Cluster"
+  ansible.builtin.import_playbook: 06_verify_cluster.yml

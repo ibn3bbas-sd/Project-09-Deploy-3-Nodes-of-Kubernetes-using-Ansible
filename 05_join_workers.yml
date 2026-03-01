@@ -1,0 +1,89 @@
+---
+# =============================================================
+# Playbook 05: Join Worker Nodes to Kubernetes Cluster
+# Copies join command from master and executes on workers
+# =============================================================
+- name: "🔗 Join Worker Nodes to Kubernetes Cluster"
+  hosts: workers
+  become: true
+
+  tasks:
+
+    # ─── Check Already Joined ─────────────────────────────────
+    - name: Check if node is already joined
+      ansible.builtin.stat:
+        path: /etc/kubernetes/kubelet.conf
+      register: node_already_joined
+
+    # ─── Copy Join Command ────────────────────────────────────
+    - name: Copy join command to worker nodes
+      ansible.builtin.copy:
+        src: /tmp/k8s_join_command
+        dest: /tmp/k8s_join_command
+        mode: '0755'
+      when: not node_already_joined.stat.exists
+
+    - name: Read join command content
+      ansible.builtin.slurp:
+        src: /tmp/k8s_join_command
+      register: join_cmd_content
+      when: not node_already_joined.stat.exists
+
+    # ─── Join Cluster ─────────────────────────────────────────
+    - name: Execute join command on worker node
+      ansible.builtin.command: "{{ join_cmd_content.content | b64decode | trim }}"
+      when: not node_already_joined.stat.exists
+      register: join_result
+
+    - name: Display join result
+      ansible.builtin.debug:
+        msg: "{{ join_result.stdout_lines }}"
+      when: join_result is changed
+
+    - name: Display already-joined message
+      ansible.builtin.debug:
+        msg: "ℹ️  Node {{ inventory_hostname }} is already part of the cluster"
+      when: node_already_joined.stat.exists
+
+    # ─── Configure kubectl on Workers (optional) ──────────────
+    - name: Create .kube dir for ubuntu on workers
+      ansible.builtin.file:
+        path: /home/ubuntu/.kube
+        state: directory
+        owner: ubuntu
+        group: ubuntu
+        mode: '0755'
+
+    - name: Print worker join success
+      ansible.builtin.debug:
+        msg: "✅ Worker {{ inventory_hostname }} has joined the cluster!"
+
+# ─── Verify from Master ───────────────────────────────────────
+- name: "🔍 Verify All Workers Joined (from Master)"
+  hosts: master
+  become: false
+
+  tasks:
+    - name: Wait for all workers to be Ready
+      ansible.builtin.command: kubectl get nodes
+      environment:
+        KUBECONFIG: /home/ubuntu/.kube/config
+      register: nodes_status
+      until: >
+        nodes_status.stdout_lines | select('search', 'k8s-worker1') | select('search', 'Ready') | list | length > 0
+        and
+        nodes_status.stdout_lines | select('search', 'k8s-worker2') | select('search', 'Ready') | list | length > 0
+      retries: 30
+      delay: 15
+      changed_when: false
+
+    - name: Show final cluster state
+      ansible.builtin.command: kubectl get nodes -o wide
+      environment:
+        KUBECONFIG: /home/ubuntu/.kube/config
+      register: final_nodes
+      changed_when: false
+
+    - name: Display cluster nodes
+      ansible.builtin.debug:
+        var: final_nodes.stdout_lines
